@@ -5,19 +5,24 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
-  variant?: 'default' | 'header';
+  variant?: 'default' | 'header' | 'banner';
 }
 
 export function PWAInstallButton({ compact = false, variant = 'default' }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const isInIframe =
     typeof window !== 'undefined' && window.self !== window.top;
 
   // Hide completely when already running as an installed app
   if (isInstalled) {
+    return null;
+  }
+
+  if (variant === 'banner' && bannerDismissed) {
     return null;
   }
 
@@ -52,29 +57,62 @@ export function PWAInstallButton({ compact = false, variant = 'default' }: PWAIn
 
   const buttonClassName =
     variant === 'header'
-      ? 'inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#1E5631]/40 bg-[#F2F7F4] px-2.5 py-2 text-xs font-semibold text-[#143B21] transition-colors hover:bg-[#E4EFE7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5631] focus-visible:ring-offset-2 sm:px-3'
+      ? 'inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#1E5631]/45 bg-[#E7F0EA] px-2.5 py-2 text-xs font-semibold text-[#143B21] transition-colors hover:bg-[#D8E8DD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5631] focus-visible:ring-offset-2 sm:px-3'
       : `inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#1E5631]/40 bg-[#F2F7F4] font-semibold text-[#143B21] transition-colors hover:bg-[#E4EFE7] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5631] ${
           compact ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2 text-xs'
         }`;
 
   return (
     <>
-      <button
-        type="button"
-        onClick={handleClick}
-        aria-label="ඇප් එක Install කරන්න"
-        className={buttonClassName}
-      >
-        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        {variant === 'header' ? (
-          <>
-            <span className="hidden xl:inline">ඇප් එක Install</span>
-            <span className="xl:hidden">Install</span>
-          </>
-        ) : (
-          <span>ඇප් එක Install</span>
-        )}
-      </button>
+      {variant === 'banner' ? (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-[#BDD4C3] bg-[#F2F7F4] px-3.5 py-2.5 sm:px-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-[#143B21] sm:text-sm">
+              දුරකථනයට ඇප් එකක් ලෙස Install කරන්න
+            </div>
+            <div className="truncate text-[11px] text-[#3B5242] sm:text-xs">
+              {isInstallable
+                ? 'එක් ක්ලික් එකකින් Home Screen එකට දාගෙන offline භාවිතා කරන්න.'
+                : 'Home Screen එකට දාගැනීමේ පියවර බැලීමට Install ඔබන්න.'}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleClick}
+              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md bg-[#1E5631] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#143B21] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5631]"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Install</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="වසන්න"
+              className="cursor-pointer rounded p-1 text-[#525E55] hover:bg-[#E2ECE5]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={handleClick}
+          aria-label="ඇප් එක Install කරන්න"
+          className={buttonClassName}
+        >
+          <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {variant === 'header' ? (
+            <>
+              <span className="hidden xl:inline">ඇප් එක Install</span>
+              <span className="xl:hidden">Install</span>
+            </>
+          ) : (
+            <span>ඇප් එක Install</span>
+          )}
+        </button>
+      )}
 
       {showGuide &&
         createPortal(

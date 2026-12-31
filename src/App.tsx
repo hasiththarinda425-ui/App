@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   FileSpreadsheet,
+  ImageDown,
   Plus,
   Search,
   Settings,
@@ -21,6 +22,8 @@ import { ArchiveView } from './components/ArchiveView';
 import { SuppliersView } from './components/SuppliersView';
 import { SettingsModal } from './components/SettingsModal';
 import { OfflineBanner } from './components/OfflineBanner';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { ImagePreviewModal } from './components/ImagePreviewModal';
 import type {
   ActiveTab,
   AppSettings,
@@ -64,6 +67,11 @@ import {
   saveTeaPackets,
   validateBackupPayload,
 } from './utils/storage';
+import {
+  generateSheetImage,
+  revokeSheetImageLater,
+  type GeneratedSheetImage,
+} from './utils/exportImage';
 
 interface BootState {
   settings: AppSettings;
@@ -100,6 +108,9 @@ export default function App() {
   const [teaSelectedDate, setTeaSelectedDate] = useState<string>(() => getTodayISO());
   const [teaReportMonth, setTeaReportMonth] = useState<string>(() => getCurrentMonthISO());
   const [teaPricePerPacket, setTeaPricePerPacket] = useState<string>('');
+  const [quickEntryDate, setQuickEntryDate] = useState<string>(
+    () => bootState.sheets.find((s) => s.id === bootState.activeSheetId)?.date || getTodayISO(),
+  );
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('sheet');
   const [sheetViewMode, setSheetViewMode] = useState<SheetViewMode>(() =>
@@ -109,6 +120,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [backupMessage, setBackupMessage] = useState('');
+  const [exportingImage, setExportingImage] = useState(false);
+  const [previewImage, setPreviewImage] = useState<GeneratedSheetImage | null>(null);
 
   // Monthly report state
   const [reportMonth, setReportMonth] = useState<string>(() => getCurrentMonthISO());
@@ -161,6 +174,13 @@ export default function App() {
   useEffect(() => {
     saveTeaPackets(teaPackets);
   }, [teaPackets]);
+
+  // Keep Quick Entry date synced when user opens or edits another sheet
+  useEffect(() => {
+    if (activeSheet?.date) {
+      setQuickEntryDate(activeSheet.date);
+    }
+  }, [activeSheet?.id, activeSheet?.date]);
 
   // Notify once on startup if old sheets/records were pruned or a new month started
   useEffect(() => {
@@ -296,20 +316,62 @@ export default function App() {
     });
   };
 
-  const handleAddFilledRow = (data: Omit<WeighingRow, 'id'>, saveNewSupplier: boolean) => {
-    mutateActiveSheet((s) => {
-      const nextRow: WeighingRow = { id: createId('row'), ...data };
-      const firstEmptyIdx = s.rows.findIndex((r) => isRowEmpty(r));
-      if (firstEmptyIdx !== -1) {
-        const updatedRows = [...s.rows];
-        updatedRows[firstEmptyIdx] = nextRow;
-        return { ...s, rows: updatedRows };
+  const handleQuickEntryDateChange = (nextDate: string) => {
+    setQuickEntryDate(nextDate);
+    const matching = sheets.find((s) => s.date === nextDate);
+    if (matching && matching.id !== activeSheetId) {
+      setActiveSheetId(matching.id);
+    }
+  };
+
+  const handleAddFilledRow = (
+    data: Omit<WeighingRow, 'id'>,
+    saveNewSupplier: boolean,
+    entryDate?: string,
+  ) => {
+    const targetDate = (entryDate || activeSheet?.date || getTodayISO()).trim();
+    const now = new Date().toISOString();
+    const nextRow: WeighingRow = { id: createId('row'), ...data };
+
+    const matchingSheet =
+      activeSheet?.date === targetDate
+        ? activeSheet
+        : sheets.find((s) => s.date === targetDate);
+
+    if (matchingSheet) {
+      setSheets((prev) =>
+        prev.map((s) => {
+          if (s.id !== matchingSheet.id) return s;
+          const firstEmptyIdx = s.rows.findIndex((r) => isRowEmpty(r));
+          if (firstEmptyIdx !== -1) {
+            const updatedRows = [...s.rows];
+            updatedRows[firstEmptyIdx] = nextRow;
+            return { ...s, rows: updatedRows, updatedAt: now };
+          }
+          return { ...s, rows: [...s.rows, nextRow], updatedAt: now };
+        }),
+      );
+      if (activeSheetId !== matchingSheet.id) {
+        setActiveSheetId(matchingSheet.id);
       }
-      return { ...s, rows: [...s.rows, nextRow] };
-    });
+    } else {
+      const freshSheet = createNewSheet(settings, targetDate, 12);
+      const updatedRows = [...freshSheet.rows];
+      updatedRows[0] = nextRow;
+      const populatedSheet: WeighingSheet = {
+        ...freshSheet,
+        route: activeSheet?.route || settings.defaultRoute,
+        collectorName: activeSheet?.collectorName || '',
+        vehicleNo: activeSheet?.vehicleNo || '',
+        rows: updatedRows,
+        updatedAt: now,
+      };
+      setSheets((prev) => [populatedSheet, ...prev]);
+      setActiveSheetId(populatedSheet.id);
+    }
 
     if (saveNewSupplier && data.cardNo.trim() && data.name.trim()) {
-      upsertSupplier(data.cardNo, data.name, activeSheet?.route);
+      upsertSupplier(data.cardNo, data.name, matchingSheet?.route ?? activeSheet?.route);
     }
   };
 
@@ -403,6 +465,24 @@ export default function App() {
     if (!activeSheet) return;
     exportSheetToCsv(activeSheet);
     showToast('Excel (CSV) ගොනුව බාගත කළා');
+  };
+
+  const handleExportImage = async (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    if (!activeSheet || exportingImage) return;
+    setExportingImage(true);
+    try {
+      const generated = await generateSheetImage(activeSheet, totals);
+      setPreviewImage((prev) => {
+        if (prev?.url) revokeSheetImageLater(prev.url);
+        return generated;
+      });
+    } catch {
+      showToast('පින්තූරය සෑදීමට නොහැකි විය. නැවත උත්සාහ කරන්න');
+    } finally {
+      setExportingImage(false);
+    }
   };
 
   const handleExportBackup = () => {
@@ -565,6 +645,7 @@ export default function App() {
 
       {/* Interactive Workspace */}
       <main className="no-print mx-auto max-w-[1280px] px-4 py-5 sm:px-6 sm:py-7">
+        <PWAInstallButton variant="banner" />
         {activeTab === 'sheet' && (
           <div className="space-y-5">
             {/* Full-width summary strip with clean hairline dividers */}
@@ -664,6 +745,15 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={(e) => handleExportImage(e)}
+                  disabled={exportingImage}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#1E5631]/40 bg-[#F2F7F4] px-3 py-1.5 text-xs font-semibold text-[#143B21] transition-colors hover:bg-[#E4EFE7] disabled:cursor-wait disabled:opacity-60 whitespace-nowrap"
+                >
+                  <ImageDown className="h-3.5 w-3.5 text-[#1E5631]" aria-hidden="true" />
+                  {exportingImage ? 'සාදමින්...' : 'පින්තූරය (PNG)'}
+                </button>
+                <button
+                  type="button"
                   onClick={handleExportCsv}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#CDD4CC] bg-white px-3 py-1.5 text-xs font-semibold text-[#17201A] transition-colors hover:bg-[#F5F6F4] whitespace-nowrap"
                 >
@@ -700,6 +790,10 @@ export default function App() {
                 rows={activeSheet.rows}
                 suppliers={suppliers}
                 settings={settings}
+                selectedDate={quickEntryDate}
+                activeSheetDate={activeSheet.date}
+                hasSheetForDate={sheets.some((s) => s.date === quickEntryDate)}
+                onDateChange={handleQuickEntryDateChange}
                 onAddFilledRow={handleAddFilledRow}
                 onDeleteRow={handleDeleteRow}
                 onJumpToTable={() => setSheetViewMode('table')}
@@ -820,6 +914,17 @@ export default function App() {
             showToast('සැකසුම් සුරැකුවා');
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {/* PNG Preview & Safe Download Dialog */}
+      {previewImage && (
+        <ImagePreviewModal
+          image={previewImage}
+          onClose={() => {
+            revokeSheetImageLater(previewImage.url);
+            setPreviewImage(null);
+          }}
         />
       )}
 

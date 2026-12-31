@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
-import { Check, AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { Calendar, Check, AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import type { AppSettings, Supplier, WeighingRow } from '../types';
 import {
   calculateRowDeductions,
   calculateRowNetWeight,
   findSupplierByCardNo,
+  formatDisplayDate,
   formatWeightFixed,
+  getTodayISO,
   hasAnyWeight,
   isRowEmpty,
   parseNum,
@@ -16,7 +18,15 @@ interface QuickEntryFormProps {
   rows: WeighingRow[];
   suppliers: Supplier[];
   settings: AppSettings;
-  onAddFilledRow: (data: Omit<WeighingRow, 'id'>, saveNewSupplier: boolean) => void;
+  selectedDate: string;
+  activeSheetDate: string;
+  hasSheetForDate: boolean;
+  onDateChange: (date: string) => void;
+  onAddFilledRow: (
+    data: Omit<WeighingRow, 'id'>,
+    saveNewSupplier: boolean,
+    entryDate: string,
+  ) => void;
   onDeleteRow: (rowId: string) => void;
   onJumpToTable: () => void;
 }
@@ -36,6 +46,10 @@ export function QuickEntryForm({
   rows,
   suppliers,
   settings,
+  selectedDate,
+  activeSheetDate,
+  hasSheetForDate,
+  onDateChange,
   onAddFilledRow,
   onDeleteRow,
   onJumpToTable,
@@ -46,12 +60,16 @@ export function QuickEntryForm({
   const [savedNotice, setSavedNotice] = useState('');
   const cardInputRef = useRef<HTMLInputElement | null>(null);
 
+  const todayISO = getTodayISO();
+  const isShowingSelectedDateRows = activeSheetDate === selectedDate;
   const previewRow: WeighingRow = { id: 'preview', ...draft };
   const totalDeductions = calculateRowDeductions(previewRow);
   const netWeight = calculateRowNetWeight(previewRow);
   const isNegative = hasAnyWeight(previewRow) && netWeight < 0;
 
-  const filledRows = rows.filter((r) => !isRowEmpty(r)).reverse();
+  const filledRows = isShowingSelectedDateRows
+    ? rows.filter((r) => !isRowEmpty(r)).reverse()
+    : [];
   const isNewCardWithName =
     draft.cardNo.trim() !== '' &&
     draft.name.trim() !== '' &&
@@ -99,9 +117,12 @@ export function QuickEntryForm({
     const candidate: WeighingRow = { id: 'tmp', ...draft };
     if (isRowEmpty(candidate)) return;
 
-    onAddFilledRow(draft, saveNewSupplier && isNewCardWithName);
+    const entryDate = selectedDate || todayISO;
+    onAddFilledRow(draft, saveNewSupplier && isNewCardWithName, entryDate);
     const label = draft.name.trim() || draft.cardNo.trim() || 'සටහන';
-    setSavedNotice(`${label} (${formatWeightFixed(netWeight)} kg) ලේඛණයට එක් කළා`);
+    setSavedNotice(
+      `${formatDisplayDate(entryDate)} · ${label} (${formatWeightFixed(netWeight)} kg) ලේඛණයට එක් කළා`,
+    );
     setDraft(EMPTY_DRAFT);
     setAutoMatched(false);
     cardInputRef.current?.focus();
@@ -136,7 +157,41 @@ export function QuickEntryForm({
           ))}
         </datalist>
 
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-12">
+        <div className="mt-4 flex flex-col gap-2 rounded-md border border-[#E2E6E1] bg-[#F7FAF8] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <label className="flex flex-1 flex-col gap-1 text-xs font-semibold text-[#37423A] sm:flex-row sm:items-center sm:gap-3">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[#143B21]">
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              දිනය
+            </span>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                if (e.target.value) onDateChange(e.target.value);
+              }}
+              aria-label="සටහන් කරන දිනය"
+              className="h-10 w-full rounded-md border border-[#C6CFC5] bg-white px-3 font-mono text-sm font-semibold text-[#17201A] focus:border-[#1E5631] focus:outline-none focus:ring-2 focus:ring-[#1E5631]/15 sm:w-44"
+            />
+          </label>
+          <div className="flex items-center justify-between gap-2 sm:justify-end">
+            {!hasSheetForDate && selectedDate && (
+              <span className="text-[11px] font-medium text-[#8A5200]">
+                මේ දිනයට අලුත් ලේඛණයක් සැදේ
+              </span>
+            )}
+            {selectedDate !== todayISO && (
+              <button
+                type="button"
+                onClick={() => onDateChange(todayISO)}
+                className="cursor-pointer whitespace-nowrap rounded border border-[#CDD4CC] bg-white px-2.5 py-1 text-xs font-semibold text-[#1E5631] hover:bg-[#E7F0EA]"
+              >
+                අද
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-12">
           <label className="sm:col-span-4 flex flex-col gap-1.5 text-xs font-semibold text-[#37423A]">
             කාඩ් අංකය
             <input
@@ -319,7 +374,7 @@ export function QuickEntryForm({
       <aside className="lg:col-span-5 rounded-lg border border-[#D4DAD2] bg-white shadow-[0_1px_2px_rgba(20,59,33,0.04)]">
         <div className="flex items-center justify-between border-b border-[#E6EAE5] px-5 py-4">
           <h3 className="text-sm font-bold text-[#17201A]">
-            මෑතකදී එක් කළ සටහන් ({filledRows.length})
+            {formatDisplayDate(selectedDate)} සටහන් ({filledRows.length})
           </h3>
           <button
             type="button"
@@ -332,7 +387,7 @@ export function QuickEntryForm({
 
         {filledRows.length === 0 ? (
           <div className="px-5 py-10 text-center text-sm text-[#647067]">
-            තවම සටහන් කිසිවක් ඇතුළත් කර නැත. වම් පැත්තේ පෝරමයෙන් පළමු සටහන එක් කරන්න.
+            {formatDisplayDate(selectedDate)} දිනයට තවම සටහන් කිසිවක් ඇතුළත් කර නැත. වම් පැත්තේ පෝරමයෙන් පළමු සටහන එක් කරන්න.
           </div>
         ) : (
           <ul className="divide-y divide-[#ECEFEA] max-h-[520px] overflow-y-auto">
