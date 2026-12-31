@@ -1,0 +1,8 @@
+{
+  "name": "දළු කිරුම් ලේඛණය",
+  "description": "දෛනික තේ දළු කිරුම් සටහන් පහසුවෙන් පුරවන්න, ශුද්ධ බර ස්වයංක්‍රීයව ගණනය කරන්න, සුරකින්න සහ A4 කොලයකට මුද්‍රණය කරන්න.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
